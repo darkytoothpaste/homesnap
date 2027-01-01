@@ -14,6 +14,8 @@ This branch contains the experimental Android source for **HomeSnap Dev 4B** (ve
 
 ## Build and test
 
+Evaluate every development build and experimental variant using the [six evaluation criteria](docs/EVALUATION.md). Copy the [build scorecard](docs/SCORECARD.md) for each configuration and report all six outcomes, including untested items.
+
 Use JDK 21 and Android SDK platform 36. Run the Gradle wrapper from the repository root.
 
 **Windows PowerShell**
