@@ -1,6 +1,21 @@
-# HomeSnap
+# HomeSnap · community fork
 
 HomeSnap removes the delay when you swipe home with a third-party launcher on ColorOS 17.
+
+This is **darkytoothpaste's fork** of [HomeSnap by mostrowski123](https://github.com/mostrowski123/homesnap). The original project and this fork use the [MIT License](LICENSE).
+
+## Choose the right version
+
+| Goal | Where to start |
+|---|---|
+| Use the original app | Follow the [installation steps](#install) below and use [upstream releases](https://github.com/mostrowski123/homesnap/releases). |
+| Build the code in this branch | See [Building](#building). The `main` branch contains the upstream app at [77b5ecf](https://github.com/darkytoothpaste/homesnap/commit/77b5ecf) plus documentation. |
+| Review silent recovery after Shizuku restarts | [Upstream PR #5](https://github.com/mostrowski123/homesnap/pull/5) explains the cold-start fix and optional Tasker trigger. |
+| Investigate wallpaper-only Recents | The [Dev 4B guide](docs/DEV-4B.md) covers the experimental dashboard, stack history, recovery and private exports. The Dev APKs are unpublished experimental builds. |
+
+**Privacy matters when choosing a build.** Dev 4A and 4B record app usage locally, including package names. The installation, privacy and timing information below describes the original app. The development builds have a separate package and signing key.
+
+## Original app overview
 
 ColorOS keeps a launcher like Nova hidden until its own animations finish. The app shrinks away, only your wallpaper is left on screen, then your icons appear all at once. Taps during that wait are ignored. HomeSnap ends the wait early. On ColorOS 17.0.2.301 the wait happens on some swipes, where 17.0.0.101 had it on every swipe.
 
@@ -74,11 +89,11 @@ A new release is published automatically whenever the app's code changes, and no
 
 ## Privacy and permissions
 
-HomeSnap has no internet permission and collects nothing. It asks for Shizuku access and for permission to run at boot.
+The original app has no internet permission. It requests Shizuku access and permission to run at boot. The [development recorder](docs/DEV-4B.md#privacy-and-retention) stores additional information.
 
 Through Shizuku, its helper runs with the same access as ADB shell. That's a high level of access, so you may want to read the code. The helper is one short file, [HelperService.java](app/src/main/java/moe/matthew/homesnap/HelperService.java). It watches which task comes to the front and sends window commands.
 
-Releases are signed with a certificate with this SHA-256 fingerprint:
+The upstream project lists this SHA-256 fingerprint for its release signing certificate.
 
 ```
 68c50249271d93d6437b154bd1441e336b1a13d9f6d87da375f9b8245198316f
@@ -122,10 +137,12 @@ You need JDK 21 and the Android SDK.
 
 The APK ends up in `app/build/outputs/apk/debug/`. Local builds keep the same version number, so if you change the helper, turn the switch off and on to load the new code.
 
-Each push to `main` that changes more than docs builds a signed APK and publishes it to [Releases](https://github.com/mostrowski123/homesnap/releases).
+The [release workflow](.github/workflows/release.yml) skips Markdown and license-only changes. The original project's official builds are available from [upstream releases](https://github.com/mostrowski123/homesnap/releases).
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+Copyright (c) 2026 mostrowski123. This fork retains the complete [MIT License](LICENSE), including the original copyright, permission notice and warranty disclaimer. Include the full notice with redistributed copies or substantial portions of the software, including APK distributions.
+
+The fork's cold-start and diagnostic changes were written with AI and have not undergone human code review. The [Dev 4B validation notes](docs/DEV-4B.md#validation) distinguish device observations from automated checks.
 
 HomeSnap isn't affiliated with OPPO, OnePlus, realme, Nova Launcher or Shizuku.
