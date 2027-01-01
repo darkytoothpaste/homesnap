@@ -13,6 +13,7 @@ import android.util.Log;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Runs as the shell uid in a process Shizuku starts.
@@ -35,8 +36,9 @@ public final class HelperService extends Binder {
     private static final int TRANSACTION_DESTROY = 16777115;
     private static final int TRANSIT_SLEEP = 12;
     private static final int WINDOWING_MODE_UNDEFINED = 0;
-    // Quick switch brings home up for 12-31 ms before the target app, so this leaves a margin.
-    private static final long CANCEL_DELAY_MS = 60;
+    // Start at the original value until the app sends its saved preference.
+    private volatile int cancelDelayMs = CancelDelay.DEFAULT_MS;
+    private final AtomicInteger nextRequestId = new AtomicInteger();
 
     private final HomeGate gate = new HomeGate();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -56,10 +58,13 @@ public final class HelperService extends Binder {
     private volatile Object homeRootToken;
     private volatile Object recentsToken;
 
-    private final Runnable cancelAnimation = this::cancelAnimation;
+    private final Object cancelToken = new Object();
     private final Runnable clearTranslucent = this::clearTranslucent;
 
+    private final StackMonitor monitor;
+
     public HelperService() throws ReflectiveOperationException {
+        DiagnosticLog.event("helper_start dev=4b");
         atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
         organizer = method(atm, "getWindowOrganizerController").invoke(atm);
         startNewTransition = method(organizer, "startNewTransition");
@@ -72,20 +77,51 @@ public final class HelperService extends Binder {
         tokenField = TaskInfo.class.getField("token");
         topActivityTypeField = TaskInfo.class.getField("topActivityType");
 
+        monitor = new StackMonitor(atm, topActivityTypeField, this::restoreExposedHome);
         TaskStackListener listener = new TaskStackListener() {
             @Override
             public void onTaskMovedToFront(ActivityManager.RunningTaskInfo info) {
+                monitor.front();
                 onMovedToFront(info);
+                monitor.request("front");
+            }
+
+            @Override public void onTaskStackChanged() { monitor.request("stack"); }
+            @Override public void onTaskFocusChanged(int id, boolean focused) {
+                if (focused) monitor.request("focus");
+            }
+            @Override public void onTaskRemoved(int id) {
+                monitor.request("removed");
             }
         };
         method(atm, "registerTaskStackListener").invoke(atm, listener);
+        monitor.request("start");
         Log.i(TAG, "listening");
+        DiagnosticLog.event("listening");
     }
 
     @Override
     protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         if (code == TRANSACTION_DESTROY) {
             System.exit(0);
+        }
+        if (code == RecorderBridge.READ) {
+            return RecorderBridge.serve(data, reply, monitor);
+        }
+        if (code == CancelDelay.TRANSACTION_SET) {
+            data.enforceInterface(CancelDelay.DESCRIPTOR);
+            if (reply == null || data.dataAvail() != 8) return false;
+            int value = data.readInt();
+            if (!CancelDelay.valid(value)) return false;
+            int wait = data.readInt();
+            if (wait != 0 && (wait < 250 || wait > 2000)) return false;
+            monitor.configure(wait);
+            cancelDelayMs = value;
+            DiagnosticLog.event("delay_applied delay_ms=" + value);
+            reply.writeNoException();
+            reply.writeInt(value);
+            reply.writeInt(wait);
+            return true;
         }
         return super.onTransact(code, data, reply, flags);
     }
@@ -94,11 +130,13 @@ public final class HelperService extends Binder {
         HomeGate.Action action = HomeGate.Action.NONE;
         try {
             int activityType = topActivityTypeField.getInt(info);
-            action = gate.onMovedToFront(activityType, SystemClock.uptimeMillis());
+            long frontTime = SystemClock.uptimeMillis();
+            action = gate.onMovedToFront(activityType, frontTime);
+            DiagnosticLog.at(frontTime, "front type=" + activityType + " action=" + action);
             Log.i(TAG, "front task=" + info.taskId + " type=" + activityType + " -> " + action);
 
             // Quick switch brings home up for a moment before the target app, so a later task wins.
-            handler.removeCallbacks(cancelAnimation);
+            handler.removeCallbacksAndMessages(cancelToken);
 
             if (activityType == HomeGate.ACTIVITY_TYPE_RECENTS) {
                 recentsToken = tokenField.get(info);
@@ -107,34 +145,64 @@ public final class HelperService extends Binder {
                 // The launcher's own task sits inside the home root task, and that is what must move.
                 Object homeRoot = getRootTaskInfo.invoke(atm, WINDOWING_MODE_UNDEFINED, HomeGate.ACTIVITY_TYPE_HOME);
                 homeRootToken = tokenField.get(homeRoot);
-                handler.postDelayed(cancelAnimation, CANCEL_DELAY_MS);
+                scheduleCancellation();
             } else if (action == HomeGate.Action.RESTORE_HOME) {
                 handler.removeCallbacks(clearTranslucent);
                 Object wct = newTransaction();
                 reorder.invoke(wct, homeRootToken, true, true);
                 setForceTranslucent.invoke(wct, recentsToken, false);
                 applyTransaction.invoke(organizer, wct);
+                DiagnosticLog.event("restore_applied front=" + frontTime);
             }
         } catch (ReflectiveOperationException e) {
             Log.e(TAG, action + " failed", e);
+            DiagnosticLog.failure("front_" + action, e);
         }
     }
 
-    private void cancelAnimation() {
+    private void restoreExposedHome(int expectedId) throws ReflectiveOperationException {
+        TaskInfo home = (TaskInfo) getRootTaskInfo.invoke(atm, WINDOWING_MODE_UNDEFINED,
+                HomeGate.ACTIVITY_TYPE_HOME);
+        if (home == null || home.taskId != expectedId) throw new IllegalStateException();
+        Object wct = newTransaction();
+        reorder.invoke(wct, tokenField.get(home), true, true);
+        applyTransaction.invoke(organizer, wct);
+    }
+
+    private void scheduleCancellation() {
+        // Snapshot once. A subsequent change only applies to the next gesture.
+        int delay = cancelDelayMs;
+        int id = nextRequestId.incrementAndGet();
+        long scheduled = SystemClock.uptimeMillis();
+        long due = scheduled + delay;
+        // Even zero goes through the handler. Never block the task listener on the transition.
+        boolean queued = handler.postAtTime(() -> cancelAnimation(id, delay, due), cancelToken, due);
+        DiagnosticLog.at(scheduled, (queued ? "cancel_scheduled" : "schedule_error")
+                + " id=" + id + " delay_ms=" + delay + " due=" + due);
+    }
+
+    private void cancelAnimation(int id, int delay, long due) {
         try {
             // Recorded first: recents can come to the front before the call returns.
-            gate.onCanceled(SystemClock.uptimeMillis());
+            long cancelTime = SystemClock.uptimeMillis();
+            gate.onCanceled(cancelTime);
             // For when no restore follows, such as leaving recents for home. Must not beat a late restore.
             handler.postDelayed(clearTranslucent, HomeGate.RESTORE_WINDOW_MS);
+            DiagnosticLog.at(cancelTime, "cancel_begin id=" + id + " delay_ms=" + delay
+                    + " due=" + due);
+            DiagnosticLog.sample(cancelTime, this::focusedRootType);
 
             Object wct = newTransaction();
             setForceTranslucent.invoke(wct, recentsToken, true);
             applyTransaction.invoke(organizer, wct);
+            DiagnosticLog.event("translucent_applied");
 
             startNewTransition.invoke(organizer, TRANSIT_SLEEP, newTransaction());
             Log.i(TAG, "canceled");
+            DiagnosticLog.event("cancel_returned");
         } catch (ReflectiveOperationException e) {
             Log.e(TAG, "cancel failed", e);
+            DiagnosticLog.failure("cancel", e);
         }
     }
 
@@ -144,9 +212,16 @@ public final class HelperService extends Binder {
             setForceTranslucent.invoke(wct, recentsToken, false);
             applyTransaction.invoke(organizer, wct);
             Log.i(TAG, "cleared translucent");
+            DiagnosticLog.event("fallback_clear_applied");
         } catch (ReflectiveOperationException e) {
             Log.e(TAG, "clear failed", e);
+            DiagnosticLog.failure("clear", e);
         }
+    }
+
+    private int focusedRootType() throws ReflectiveOperationException {
+        Object root = method(atm, "getFocusedRootTaskInfo").invoke(atm);
+        return root == null ? -1 : topActivityTypeField.getInt(root);
     }
 
     private Object newTransaction() throws ReflectiveOperationException {

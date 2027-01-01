@@ -5,6 +5,10 @@ package android.app;
  * the framework first, so the phone's own TaskStackListener is the one that runs.
  */
 public class TaskStackListener {
+    public void onTaskStackChanged() {}
+    public void onTaskRemoved(int id) {}
+    public void onTaskFocusChanged(int id, boolean focused) {}
+
     public void onTaskMovedToFront(ActivityManager.RunningTaskInfo taskInfo) throws android.os.RemoteException {
     }
 }

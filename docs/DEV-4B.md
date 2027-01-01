@@ -12,7 +12,7 @@ Dev 4B investigates a specific symptom on ColorOS. After the last activity in an
 | Dev 4A | Adds persistent task stack history, suspected incident archives and optional recovery. |
 | Dev 4B | Adds an in-app dashboard, detailed history and ZIP export. Keeps the Dev 4A detection and recovery logic. |
 
-Dev 4B is an experimental build, version code 7, package `moe.matthew.homesnap.dev`. The draft APKs were built from separate development sources. Building this repository's `main` branch produces the original app, package `moe.matthew.homesnap`. The [cold-start PR](https://github.com/mostrowski123/homesnap/pull/5) concerns reconnecting the helper after Shizuku restarts. It does not include this recorder.
+Dev 4B is an experimental build, version code 7, package `moe.matthew.homesnap.dev`. This development branch contains the Dev 4B source. See the [build instructions](../README.md#build-and-test). Building this repository's `main` branch produces the original app, package `moe.matthew.homesnap`. The [cold-start PR](https://github.com/mostrowski123/homesnap/pull/5) concerns reconnecting the helper after Shizuku restarts. It does not include this recorder.
 
 ## Set up and verify recording
 

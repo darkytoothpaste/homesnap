@@ -2,8 +2,6 @@ plugins {
     id("com.android.application")
 }
 
-// The run number makes every CI release newer, which also makes Shizuku restart the helper on update.
-val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toInt()
 val keystorePath = System.getenv("HOMESNAP_KEYSTORE_PATH")
 
 android {
@@ -11,11 +9,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "moe.matthew.homesnap"
+        applicationId = "moe.matthew.homesnap.dev"
         minSdk = 35
         targetSdk = 36
-        versionCode = runNumber ?: 1
-        versionName = runNumber?.let { "0.$it" } ?: "dev"
+        versionCode = 7
+        versionName = "dev-4b"
     }
 
     signingConfigs {
